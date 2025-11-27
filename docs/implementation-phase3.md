@@ -368,7 +368,38 @@ class ActionApprovalRequestRequest extends FormRequest
 }
 ```
 
-### 7.2 コントローラー作成
+### 7.2 ベースコントローラー修正
+
+**ファイル**: `app/Http/Controllers/Controller.php`
+
+403 レスポンスを共通化するため、ベースコントローラーにメソッドを追加します。
+
+```php
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Http\JsonResponse;
+
+abstract class Controller
+{
+    /**
+     * 権限エラーレスポンス
+     */
+    protected function forbiddenResponse(string $message = 'この操作を行う権限がありません'): JsonResponse
+    {
+        return response()->json([
+            'error' => [
+                'code' => 'FORBIDDEN',
+                'message' => $message,
+                'details' => [],
+            ],
+        ], 403);
+    }
+}
+```
+
+### 7.3 コントローラー作成
 
 ```bash
 php artisan make:controller ApprovalRequestController
@@ -455,10 +486,12 @@ class ApprovalRequestController extends Controller
      */
     public function store(StoreApprovalRequestRequest $request): JsonResponse
     {
+        $validated = $request->validated();
+
         $approvalRequest = ApprovalRequest::create([
             'applicant_id' => $request->user()->id,
-            'title' => $request->validated()['title'],
-            'content' => $request->validated()['content'],
+            'title' => $validated['title'],
+            'content' => $validated['content'],
             'status' => ApprovalRequest::STATUS_DRAFT,
         ]);
 
@@ -524,7 +557,8 @@ class ApprovalRequestController extends Controller
             return $this->forbiddenResponse();
         }
 
-        $comment = $request->validated()['comment'] ?? null;
+        $validated = $request->validated();
+        $comment = $validated['comment'] ?? null;
         $approvalRequest = $this->workflowService->approve($approvalRequest, $user, $comment);
 
         return response()->json([
@@ -547,8 +581,8 @@ class ApprovalRequestController extends Controller
             return $this->forbiddenResponse();
         }
 
-        $comment = $request->validated()['comment'];
-        $approvalRequest = $this->workflowService->reject($approvalRequest, $user, $comment);
+        $validated = $request->validated();
+        $approvalRequest = $this->workflowService->reject($approvalRequest, $user, $validated['comment']);
 
         return response()->json([
             'data' => $approvalRequest,
@@ -570,7 +604,8 @@ class ApprovalRequestController extends Controller
             return $this->forbiddenResponse();
         }
 
-        $comment = $request->validated()['comment'] ?? null;
+        $validated = $request->validated();
+        $comment = $validated['comment'] ?? null;
         $approvalRequest = $this->workflowService->cancel($approvalRequest, $user, $comment);
 
         return response()->json([
@@ -578,24 +613,10 @@ class ApprovalRequestController extends Controller
             'message' => '申請をキャンセルしました',
         ]);
     }
-
-    /**
-     * 権限エラーレスポンス
-     */
-    private function forbiddenResponse(): JsonResponse
-    {
-        return response()->json([
-            'error' => [
-                'code' => 'FORBIDDEN',
-                'message' => 'この操作を行う権限がありません',
-                'details' => [],
-            ],
-        ], 403);
-    }
 }
 ```
 
-### 7.3 API ルート設定
+### 7.4 API ルート設定
 
 **ファイル**: `routes/api.php`
 
@@ -627,7 +648,7 @@ Route::middleware('auth:sanctum')->group(function () {
 });
 ```
 
-### 7.4 確認コマンド
+### 7.5 確認コマンド
 
 ```bash
 php artisan route:list --path=api
@@ -661,6 +682,7 @@ POST       api/approval-requests/{approval_request}/cancel .......... ApprovalRe
 - [ ] `recordEvent()` プライベートメソッド実装
 
 ### ⑦ ApprovalRequestController + FormRequest
+- [ ] `app/Http/Controllers/Controller.php` に `forbiddenResponse()` 追加
 - [ ] `php artisan make:request StoreApprovalRequestRequest` 実行
 - [ ] `php artisan make:request UpdateApprovalRequestRequest` 実行
 - [ ] `php artisan make:request RejectApprovalRequestRequest` 実行
